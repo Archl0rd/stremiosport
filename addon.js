@@ -94,6 +94,40 @@ builder.defineMetaHandler(async ({ id }) => {
   return { meta: { ...toMeta(key, c), videos: [] }, cacheMaxAge: 300 };
 });
 
+// Can the player fetch this HLS link with no Referer/Origin/custom headers?
+// Checks the playlist, the first variant playlist (if a master) and the first segment.
+// If yes, Stremio gets the plain link and plays it directly (no local proxy, works on every client).
+const PROBE_MS = 4000;
+async function probeGet(u, range) {
+  const r = await fetch(u, {
+    headers: range ? { Range: "bytes=0-1023" } : {},
+    redirect: "follow",
+    signal: AbortSignal.timeout(PROBE_MS),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return { url: r.url, text: range ? "" : await r.text() };
+}
+const firstUri = (text) => text.split(/\r?\n/).map((x) => x.trim()).find((x) => x && !x.startsWith("#"));
+async function worksWithoutHeaders(url) {
+  if (process.env.CLEAN_LINKS === "0") return false;
+  try {
+    if (!/\.(m3u8?|txt)(\?|$)/i.test(new URL(url).pathname)) return false;
+    let pl = await probeGet(url);
+    if (!pl.text.trimStart().startsWith("#EXTM3U")) return false;
+    if (/#EXT-X-STREAM-INF/i.test(pl.text)) {
+      const v = firstUri(pl.text);
+      if (!v) return false;
+      pl = await probeGet(new URL(v, pl.url).href);
+      if (!pl.text.trimStart().startsWith("#EXTM3U")) return false;
+    }
+    const seg = firstUri(pl.text);
+    if (seg) await probeGet(new URL(seg, pl.url).href, true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 builder.defineStreamHandler(async ({ id }) => {
   const [key, c] = await findChannel(id);
   if (!c) return { streams: [] };
@@ -113,12 +147,16 @@ builder.defineStreamHandler(async ({ id }) => {
         behaviorHints: { notWebReady: true },
       };
       if (relayOnly) { streams.push(relay); continue; }
-      streams.push({
-        name: PROVIDERS[key].name,
-        title,
-        url: hls.clean(l.url),
-        behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
-      });
+      const bare = await worksWithoutHeaders(l.url);
+      console.log(`[stream] ${id}: ${bare ? "clean link" : "needs headers"}`);
+      streams.push(bare
+        ? { name: PROVIDERS[key].name, title, url: l.url, behaviorHints: { notWebReady: true } }
+        : {
+            name: PROVIDERS[key].name,
+            title,
+            url: hls.clean(l.url),
+            behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
+          });
       if (RELAY_FALLBACK) streams.push(relay);
     }
     return { streams, cacheMaxAge: 0 };

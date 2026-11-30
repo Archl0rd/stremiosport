@@ -52,6 +52,7 @@ The addon URL is then `https://<service>.onrender.com/manifest.json`. `PUBLIC_UR
 Streams are returned **direct** by default: Stremio fetches the video itself and sends the needed Referer/Origin/User-Agent headers (`behaviorHints.proxyHeaders`), so video does not pass through Render. This needs Stremio desktop, Android or Android TV (not Stremio Web / iOS). Each direct channel also has a **"via server"** option that relays through Render as a fallback.
 
 - `RELAY_PROVIDERS` — providers that always relay (default `atom,newtv`; NewTV's PNG-wrapped segments can only be played through the server).
+- `CLEAN_LINKS=0` — skip the no-headers check (by default the server tests each link without headers and, if it plays, hands Stremio the plain link so no local proxy is involved).
 - `RELAY_ALL=1` — relay everything (old behaviour). `RELAY_FALLBACK=0` — hide the "via server" options.
 - `DEBUG_KEY` — `/stb/debug` only answers with `?key=<DEBUG_KEY>` (Render generates one).
 - StbTV: add your `stb_portals.json` in Render as a **Secret File** with that name (read from `/etc/secrets/stb_portals.json`).
