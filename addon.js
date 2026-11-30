@@ -104,7 +104,7 @@ async function probeGet(u, range, headers) {
     redirect: "follow",
     signal: AbortSignal.timeout(PROBE_MS),
   });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok && r.status !== 206) throw new Error(`HTTP ${r.status} ${u.slice(0, 90)}`);
   return { url: r.url, text: range ? "" : await r.text() };
 }
 const firstUri = (text) => text.split(/\r?\n/).map((x) => x.trim()).find((x) => x && !x.startsWith("#"));
@@ -131,8 +131,9 @@ async function cleanLink(url, headers) {
         if (!/#EXT-X-STREAM-INF/i.test(pl.text)) return (await mediaOk(url)) ? url : null;
         master = pl;
       }
-    } catch {}
+    } catch (e) { console.log(`[probe] bare: ${e.message}`); }
     if (!master) master = await probeGet(url, false, headers);
+    console.log(`[probe] with headers: ${master.text.slice(0, 160).replace(/\n/g, " | ")}`);
     if (!isM3u(master.text) || !/#EXT-X-STREAM-INF/i.test(master.text)) return null;
     // Variants, highest bandwidth first.
     const lines = master.text.split(/\r?\n/).map((x) => x.trim());
@@ -145,10 +146,11 @@ async function cleanLink(url, headers) {
     }
     variants.sort((a, b) => b.bw - a.bw);
     for (const v of variants.slice(0, 3)) {
-      try { if (await mediaOk(v.url)) return v.url; } catch {}
+      try { if (await mediaOk(v.url)) return v.url; } catch (e) { console.log(`[probe] variant: ${e.message}`); }
     }
     return null;
-  } catch {
+  } catch (e) {
+    console.log(`[probe] ${e.message}`);
     return null;
   }
 }
