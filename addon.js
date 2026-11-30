@@ -116,7 +116,7 @@ builder.defineStreamHandler(async ({ id }) => {
       streams.push({
         name: PROVIDERS[key].name,
         title,
-        url: l.url,
+        url: hls.clean(l.url),
         behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
       });
       if (RELAY_FALLBACK) streams.push(relay);
