@@ -1,0 +1,5 @@
+node_modules/
+stb_portals.json
+StbDatabase.java
+*.tmp/
+.env

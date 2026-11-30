@@ -1,0 +1,19 @@
+{
+  "name": "stremio-selcuksports",
+  "version": "1.1.0",
+  "description": "Stremio addon: AtomSpor + SelcukSports live channels (WioSpor port)",
+  "main": "addon.js",
+  "scripts": {
+    "start": "node addon.js",
+    "test": "node test.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "express": "^4.22.3",
+    "stremio-addon-sdk": "^1.6.10"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

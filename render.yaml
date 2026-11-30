@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: turkspor
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: STB_CONFIG
+        value: /etc/secrets/stb_portals.json
+      - key: DEBUG_KEY
+        generateValue: true
