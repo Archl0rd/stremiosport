@@ -98,9 +98,9 @@ builder.defineMetaHandler(async ({ id }) => {
 // Checks the playlist, the first variant playlist (if a master) and the first segment.
 // If yes, Stremio gets the plain link and plays it directly (no local proxy, works on every client).
 const PROBE_MS = 4000;
-async function probeGet(u, range) {
+async function probeGet(u, range, headers) {
   const r = await fetch(u, {
-    headers: range ? { Range: "bytes=0-1023" } : {},
+    headers: { ...(headers || {}), ...(range ? { Range: "bytes=0-1023" } : {}) },
     redirect: "follow",
     signal: AbortSignal.timeout(PROBE_MS),
   });
@@ -108,23 +108,48 @@ async function probeGet(u, range) {
   return { url: r.url, text: range ? "" : await r.text() };
 }
 const firstUri = (text) => text.split(/\r?\n/).map((x) => x.trim()).find((x) => x && !x.startsWith("#"));
-async function worksWithoutHeaders(url) {
-  if (process.env.CLEAN_LINKS === "0") return false;
+const isM3u = (t) => t.trimStart().replace(/^﻿/, "").startsWith("#EXTM3U");
+// Media playlist + its first segment load with no headers?
+async function mediaOk(url) {
+  const pl = await probeGet(url);
+  if (!isM3u(pl.text) || /#EXT-X-STREAM-INF/i.test(pl.text)) return false;
+  const seg = firstUri(pl.text);
+  if (seg) await probeGet(new URL(seg, pl.url).href, true);
+  return true;
+}
+// Returns a link the player can open with no headers, or null.
+// 1) the link itself (master or media playlist) works bare -> that link
+// 2) the master needs headers but its variant playlists don't -> the best variant's absolute URL
+async function cleanLink(url, headers) {
+  if (process.env.CLEAN_LINKS === "0") return null;
   try {
-    if (!/\.(m3u8?|txt)(\?|$)/i.test(new URL(url).pathname)) return false;
-    let pl = await probeGet(url);
-    if (!pl.text.trimStart().startsWith("#EXTM3U")) return false;
-    if (/#EXT-X-STREAM-INF/i.test(pl.text)) {
-      const v = firstUri(pl.text);
-      if (!v) return false;
-      pl = await probeGet(new URL(v, pl.url).href);
-      if (!pl.text.trimStart().startsWith("#EXTM3U")) return false;
+    if (!/\.(m3u8?|txt)(\?|$)/i.test(new URL(url).pathname)) return null;
+    let master = null;
+    try {
+      const pl = await probeGet(url);
+      if (isM3u(pl.text)) {
+        if (!/#EXT-X-STREAM-INF/i.test(pl.text)) return (await mediaOk(url)) ? url : null;
+        master = pl;
+      }
+    } catch {}
+    if (!master) master = await probeGet(url, false, headers);
+    if (!isM3u(master.text) || !/#EXT-X-STREAM-INF/i.test(master.text)) return null;
+    // Variants, highest bandwidth first.
+    const lines = master.text.split(/\r?\n/).map((x) => x.trim());
+    const variants = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^#EXT-X-STREAM-INF/i.test(lines[i])) continue;
+      const bw = +((lines[i].match(/BANDWIDTH=(\d+)/i) || [])[1] || 0);
+      const uri = lines.slice(i + 1).find((x) => x && !x.startsWith("#"));
+      if (uri) variants.push({ bw, url: new URL(uri, master.url).href });
     }
-    const seg = firstUri(pl.text);
-    if (seg) await probeGet(new URL(seg, pl.url).href, true);
-    return true;
+    variants.sort((a, b) => b.bw - a.bw);
+    for (const v of variants.slice(0, 3)) {
+      try { if (await mediaOk(v.url)) return v.url; } catch {}
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -147,10 +172,10 @@ builder.defineStreamHandler(async ({ id }) => {
         behaviorHints: { notWebReady: true },
       };
       if (relayOnly) { streams.push(relay); continue; }
-      const bare = await worksWithoutHeaders(l.url);
-      console.log(`[stream] ${id}: ${bare ? "clean link" : "needs headers"}`);
+      const bare = await cleanLink(l.url, headers);
+      console.log(`[stream] ${id}: ${bare ? `clean link ${bare}` : "needs headers"}`);
       streams.push(bare
-        ? { name: PROVIDERS[key].name, title, url: l.url, behaviorHints: { notWebReady: true } }
+        ? { name: PROVIDERS[key].name, title, url: bare, behaviorHints: { notWebReady: true } }
         : {
             name: PROVIDERS[key].name,
             title,
