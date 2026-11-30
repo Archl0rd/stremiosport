@@ -168,22 +168,27 @@ builder.defineStreamHandler(async ({ id }) => {
       const headers = l.headers || s.headers || {};
       const title = l.title ? `${c.title}\n${l.title}` : c.title;
       const relay = {
-        name: `${PROVIDERS[key].name}${relayOnly ? "" : "\nvia server"}`,
+        name: `${PROVIDERS[key].name}${RELAY_ALL ? "" : "\nvia server"}`,
         title,
         url: hls.proxied(PUBLIC_URL, l.url, headers),
         behaviorHints: { notWebReady: true },
       };
-      if (relayOnly) { streams.push(relay); continue; }
-      const bare = await cleanLink(l.url, headers);
-      console.log(`[stream] ${id}: ${bare ? `clean link ${bare}` : "needs headers"}`);
-      streams.push(bare
-        ? { name: PROVIDERS[key].name, title, url: bare, behaviorHints: { notWebReady: true } }
-        : {
-            name: PROVIDERS[key].name,
-            title,
-            url: hls.clean(l.url),
-            behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
-          });
+      if (RELAY_ALL) { streams.push(relay); continue; }
+      const bare = relayOnly ? null : await cleanLink(l.url, headers);
+      console.log(`[stream] ${id}: ${bare ? `clean link ${bare}` : "not verified from server"}`);
+      if (bare) {
+        streams.push({ name: PROVIDERS[key].name, title, url: bare, behaviorHints: { notWebReady: true } });
+      } else {
+        // Server could not verify (often the CDN blocks the server's IP): offer the plain link
+        // and the with-headers link; the player on the user's device fetches them itself.
+        streams.push({ name: `${PROVIDERS[key].name}\nplain`, title, url: l.url, behaviorHints: { notWebReady: true } });
+        streams.push({
+          name: `${PROVIDERS[key].name}\nheaders`,
+          title,
+          url: hls.clean(l.url),
+          behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
+        });
+      }
       if (RELAY_FALLBACK) streams.push(relay);
     }
     return { streams, cacheMaxAge: 0 };
