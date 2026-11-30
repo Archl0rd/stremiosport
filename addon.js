@@ -177,11 +177,11 @@ builder.defineStreamHandler(async ({ id }) => {
       const bare = relayOnly ? null : await cleanLink(l.url, headers);
       console.log(`[stream] ${id}: ${bare ? `clean link ${bare}` : "not verified from server"}`);
       if (bare) {
-        streams.push({ name: PROVIDERS[key].name, title, url: bare, behaviorHints: { notWebReady: true } });
+        streams.push({ name: PROVIDERS[key].name, title, url: bare });
       } else {
         // Server could not verify (often the CDN blocks the server's IP): offer the plain link
         // and the with-headers link; the player on the user's device fetches them itself.
-        streams.push({ name: `${PROVIDERS[key].name}\nplain`, title, url: l.url, behaviorHints: { notWebReady: true } });
+        streams.push({ name: `${PROVIDERS[key].name}\nplain`, title, url: l.url });
         streams.push({
           name: `${PROVIDERS[key].name}\nheaders`,
           title,
